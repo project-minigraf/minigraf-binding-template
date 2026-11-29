@@ -159,25 +159,72 @@ without which they are not implementable outside Rust):
 ## Write transactions
 
 `MiniGrafDb.begin_write()` / `begin_write_with(TxOptions { synchronous, chunk_facts })`
-return a `MiniGrafWriteTransaction` with `execute`, `commit`, `rollback` and `is_open`,
-built on core's `OwnedWriteTransaction` (minigraf#824; first in the release built on
-core v3.0.0, core commit `32d71ce0`). Its behaviour, which every binding documents:
+return a `MiniGrafWriteTransaction` with `execute`, `incoming_refs`, `commit`,
+`rollback` and `is_open`, built on core's `OwnedWriteTransaction` (minigraf#824).
+The pinned, unreleased v3 core is commit `b6245cc2`. Its behaviour, which every binding documents:
 
 - `execute` returns what `MiniGrafDb.execute` returns; a staged write returns
   `{"ok":true}`, a query reads the staged state, a failed statement stages nothing and
   leaves the transaction open. No cursors or prepared queries inside a transaction.
 - `commit` applies everything as one transaction (a failed commit rolls back);
-  `rollback` discards it. A finished transaction's `execute` and `commit` are API-018;
+  `rollback` discards it. A finished transaction's `execute`, `incoming_refs` and `commit` are API-018;
   `rollback` does nothing. Freed while open, it rolls back. Commit is always explicit:
   a language's scope form (Python `with`, Kotlin `use`, a Swift closure) rolls back on
   exit unless committed.
 - While open it holds the write lock: on the thread that began it, and inside its own
   statements' user functions, database calls are INT-001, and so are a user function's
-  calls of the transaction it runs in (`execute`, `commit`, `rollback`); other threads' writes and
+  calls of the transaction it runs in (`execute`, `incoming_refs`, `commit`, `rollback`); other threads' writes and
   begins wait, their queries read the committed state. It keeps its database open, and
   rules registered in it survive a rollback.
 - Kotlin: the generated `close()` frees the object (and so rolls back unless
   committed); add `beginWrite(options)` over `beginWriteWith`.
+
+### Incoming references (v3)
+
+The shared Rust surface is
+`tx.incoming_refs(target: String, max_links: i64, max_records: i64) -> Result<IncomingRefs, MiniGrafError>`.
+UniFFI generates the language spelling; this template has no language SDK.
+
+```rust
+match tx.incoming_refs(target, 100, 10_000)? {
+    IncomingRefs::Complete { links, records_examined } => {
+        for IncomingRef { source, attribute } in links {
+            // Plan any deletes using the complete set, then stage and commit them.
+        }
+    }
+    IncomingRefs::Exhausted { budget, records_examined } => {
+        // budget is IncomingRefBudget::Links or ::Records.
+        // Retry with larger budgets or abandon the delete.
+    }
+}
+```
+
+The lookup reads the current write view, including earlier staged statements, and
+stages nothing. A complete result contains `IncomingRef` records with canonical
+lowercase UUID `source` strings and `attribute` strings; order is unspecified.
+Complete-empty is distinct from exhaustion, which has **no partial link list**.
+Require complete before deleting: run discovery before staging deletes, and retry
+with larger budgets or abandon on exhausted. **Exhaustion does not undo earlier
+staged writes**; an explicit commit still commits them.
+
+- Both budgets are mandatory exact caps, with no unlimited sentinel. The accepted
+  range is `0..=min(i64::MAX, usize::MAX)`: `2^63-1` on 64-bit targets and `2^32-1`
+  on 32-bit targets (including Android's 32-bit ABIs). Zero is a real limit;
+  `0, 0` completes empty only when no record needs inspection. Large budgets do
+  not allocate proportional memory up front.
+- The links budget caps distinct `(source, attribute)` pairs. The records budget
+  caps fact versions examined across all layers, including superseded versions,
+  retractions and lookahead. The returned record count never exceeds that budget;
+  checkpointing can change the count without changing the links.
+- Only stored scalar Ref values count. Keywords (even an alias of the target),
+  UUID-looking Strings, refs inside sets and rule-derived facts are excluded.
+  Valid time is ignored: future and expired assertions count. The newest assertion
+  or retraction decides whether a link is live.
+- Invalid UUIDs and negative or unrepresentable budgets give `API-017`. A finished
+  transaction gives `API-018` before argument validation. A callback reentering its
+  own transaction gives `INT-001` before locking or validation. Storage and decoding
+  errors remain errors. Complete, exhausted and `API-017` leave the transaction
+  open for further statements, retry, commit or rollback.
 
 ## Why not depend on `minigraf-ffi`?
 
