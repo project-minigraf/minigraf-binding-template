@@ -57,8 +57,13 @@ case "${1:-}" in
     for sym in func_overridable_defaults \
         method_minigrafpreparedquery_with_max_derived_facts \
         method_minigrafpreparedquery_with_query_memory_limit \
-        method_minigrafpreparedquery_with_max_iterations; do
+        method_minigrafpreparedquery_with_max_iterations \
+        method_minigrafwritetransaction_incoming_refs; do
       grep -q " uniffi_minigraf_ffi_fn_$sym\$" <<<"$SYMBOLS" \
+        || { echo "::error::libminigraf_ffi.so does not export $sym"; exit 1; }
+    done
+    for sym in RECORD_INCOMINGREF ENUM_INCOMINGREFBUDGET ENUM_INCOMINGREFS; do
+      grep -q " UNIFFI_META_MINIGRAF_FFI_$sym\$" <<<"$SYMBOLS" \
         || { echo "::error::libminigraf_ffi.so does not export $sym"; exit 1; }
     done
     echo "template placeholder: dist-native holds version $VERSION"
