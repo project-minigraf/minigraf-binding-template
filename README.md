@@ -307,7 +307,7 @@ without which they are not implementable outside Rust):
 `MiniGrafDb.begin_write()` / `begin_write_with(TxOptions { synchronous, chunk_facts })`
 return a `MiniGrafWriteTransaction` with `execute`, `incoming_refs`, `commit`,
 `rollback` and `is_open`, built on core's `OwnedWriteTransaction` (minigraf#824).
-The pinned, unreleased v3 core is commit `b6245cc2`. Its behaviour, which every binding documents:
+The pinned, unreleased v3 core is commit `38b10383`. Its behaviour, which every binding documents:
 
 - `execute` returns what `MiniGrafDb.execute` returns; a staged write returns
   `{"ok":true}`, a query reads the staged state, a failed statement stages nothing and
