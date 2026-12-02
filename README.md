@@ -36,8 +36,8 @@ Template repository for building a new [Minigraf](https://github.com/project-min
 
 ## Packaging and the consumer test
 
-Every binding proves, on every PR and in every release, that its package installs and
-works the way a user installs it. Search for `TODO(binding)` to find every placeholder.
+On every PR and release, install the packaged binding in a fresh project and run
+the quick start and installation tests. Search for `TODO(binding)` to find every placeholder.
 
 1. **`package.yml`** builds each artifact exactly as it is published, stamped with the
    `version` input (`0.0.0-ci` on PRs), checks its contents (native library, generated
@@ -54,12 +54,12 @@ works the way a user installs it. Search for `TODO(binding)` to find every place
    `consumer-test/quickstart.<ext>`. The consumer may add imports, a wrapper and assertions
    around them. Set the file name in `ci.yml`. If the README covers more than one package,
    pass the section heading as a third argument.
-4. **`ci.yml`**: one `consumer` leg per platform you publish for, downloading the matching
+4. **`ci.yml`**: one `consumer` job per supported platform, downloading the matching
    `dist-<name>`.
-5. **`release.yml`**: adapt the tested-identity, routing and recovery flow below;
-   the template does not supply a release workflow.
-6. **`verify-published.yml`**: implement the same consumer matrix in registry mode,
-   with the tested source commit as `ref` and the ecosystem version as `version`.
+5. **`release.yml`**: follow the instructions below to select the source branch, record what
+   was tested and handle retries. The template does not supply a release workflow.
+6. **`verify-published.yml`**: run the same consumer jobs in registry mode. Pass the
+   tested source commit as `ref` and the registry's version string as `version`.
    Keep `release-broken` reporting for production failures and exclude it from
    rehearsals. The template's registry placeholder intentionally fails.
 
@@ -70,9 +70,9 @@ The canonical `readme_sync.py` lives here; copy it unchanged.
 This template has no `release.yml` and is not a cascade target. Its native package
 and local consumer are placeholders; registry mode deliberately fails until a
 binding implements it. Adapt the
-[Python reference](https://github.com/project-minigraf/minigraf-python/tree/v3/.github)
+[Python reference](https://github.com/project-minigraf/minigraf-python/tree/main/.github)
 and the matching publisher's adapter, including their fixture tests. The
-[binding release spec](https://github.com/project-minigraf/minigraf/blob/v3/docs/superpowers/specs/2026-11-30-binding-release-routing-design.md)
+[binding release spec](https://github.com/project-minigraf/minigraf/blob/main/docs/superpowers/specs/2026-11-30-binding-release-routing-design.md)
 defines the full contract; the following applies to the release workflow you add.
 
 ### Routing and workflow identity
@@ -94,11 +94,11 @@ fallback. Before the move, the old default-branch release workflow must reject
 Production must run the current default branch's workflow definition; reject a
 manual production dispatch with `--ref v2.x` or another non-default branch.
 [Repository dispatch uses the default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#repository_dispatch).
-Keep workflow commit W (`github.workflow_sha`) separate from the immutable source
-and prepared commits. Load release helpers from W. Relative reusable workflows
-also come from the caller's commit, so W's CI, package and verification definitions
-must support both source lines. Select source-specific tests from the checked-out
-source, never from the artifact version: CI uses `0.0.0-ci` (Python
+Record workflow commit W (`github.workflow_sha`) separately from the fixed source
+and prepared commits. Load release helpers from W. GitHub also resolves relative
+reusable workflows at W, so its CI, package and verification workflows must support
+both release lines. Choose
+tests from the checked-out source, not the artifact version: CI uses `0.0.0-ci` (Python
 `0.0.0.dev0`). Missing required 3.x tests must fail. Keep push and PR triggers for
 `main` and `v2.x` in both copies of CI; retaining `v3` during the move is harmless.
 Serialize runs for the same tag without cancelling a running release.
@@ -109,20 +109,20 @@ Convert the single `minigraf` dependency to crates.io `version = "=<semver>"`,
 handling string, inline-table and dependency-subtable declarations. Remove
 `git`, `rev`, `branch`, `tag` and `path`; preserve every other key, including
 `features`, `default-features` and `optional`. Reject missing, duplicated or
-malformed declarations. Wait within a bound for the exact unyanked registry
-version, then resolve with `cargo update -p minigraf`; an API response alone does
+malformed declarations. Stop if the exact, unyanked registry version does not appear within the retry
+limit. Then resolve it with `cargo update -p minigraf`; an API response alone does
 not prove Cargo can resolve it. Do not add `--precise <semver>` while replacing
 an old Git lock entry: Cargo can interpret that value as a Git revision.
 
 Before building, check `Cargo.lock` and target-filtered `cargo metadata --locked`:
 exactly one minigraf package, the exact version, crates.io source and checksum,
-and agreement between lockfile and resolved graph. Features come from the graph,
-not the lockfile: require the declaration's complete feature closure, including
+and matching versions and sources in the lockfile and Cargo metadata. Check enabled
+features in Cargo metadata, not the lockfile, including features enabled transitively,
 `default` when enabled even if core declares `default = []`, and `browser` when requested.
 Reject missing or unexplained features without changing default-feature settings.
 Use locked build commands and reject indirect lockfile changes before accepting
-artifacts. Fixture-test conversion and wrong-version/source/feature/lock failures
-on both lines. A WASI build must also record the exact core tag commit (candidate
+artifacts. Use fixtures on both lines to test conversion and rejection of wrong versions,
+sources, features or lockfiles. A WASI build must also record the exact core tag commit (candidate
 commit in rehearsal), not a moving core branch.
 
 ### Versions and channels
@@ -144,44 +144,47 @@ prerelease → `next`; stable below the highest major on any package's `latest` 
 3.0.0 publication. This approved spelling supersedes the spec's `v<major>`:
 [npm rejects tags that parse as version ranges](https://docs.npmjs.com/cli/v11/commands/npm-dist-tag/#caveats).
 When adapting an older helper that returns `v2`, update its channel decision and
-fixtures to use `maintenance-v2` before enabling publication. Serialize
-channel reconciliation across all versions, re-read channels inside that lock,
-never move one backwards, and report disagreements between packages. For GitHub
+fixtures to use `maintenance-v2` before enabling publication. Allow only one job at a time to reconcile release channels across all versions.
+Read the channels again after taking the lock, never move one backwards, and report
+differences between packages. For GitHub
 releases, mark prereleases as such and never mark a lower-major stable release
-Latest. Repair existing classification/channels even when no upload is needed.
+Latest. On retry, fix the GitHub release classification and release channels even if no
+files need uploading.
 
-### Tested identity and recovery
+### What to save before tagging and how to retry
 
 Build artifacts only in `package.yml`, then run all source tests, README sync and
-local consumers before exposing a tag or package. Seal the tested identity:
-full tag, W, source/prepared SHAs, source/write branch, resolved dependency and
-features, artifact names/digests and successful consumer legs. The reference
+local consumer tests before exposing a tag or package. Record the full tag, W,
+source and prepared commits, source and write branches, resolved dependency and
+features, artifact names and hashes, and consumer jobs that passed. Seal that
+record before tagging so recovery can verify the original evidence. The reference
 uploads an immutable Actions evidence artifact before tagging; the annotated tag
 points to its artifact ID and archive digest. Recovery authenticates the original
 repository, workflow, run/attempt and successful sealing job, then verifies the
 archive and every original file. It requests **90-day retention**, subject to
-repository policy. Expired/deleted evidence and legacy tags without that evidence
-fail closed; document the retention and keep the original run/artifacts available.
+repository policy. Stop if evidence expired, was deleted or was never recorded for a legacy tag.
+Document the retention period and keep the original run and artifacts available.
 
 If the tag exists, resume its tested prepared commit even if the branch advanced.
-Require containment in the selected branch and the exact dependency/provenance;
-never delete or move a public tag. If neither a tag nor a publication exists,
+Verify that the prepared commit is still in the selected branch's history and
+that its dependency and provenance match the saved evidence. Never delete or move
+a public tag. If neither a tag nor a publication exists,
 prepare and test again from the source head; published files without tested evidence
 are a recovery conflict. Compare every published item to the original tested digest; upload
 only missing original files, or a rebuild whose digest is identical (Maven).
 A conflicting digest, unknown public file, unavailable original or registry read
 error is a recovery conflict, not permission to overwrite or assume absence.
-Recognize pending/published Central deployments without resubmission; an
-unidentified deployment must resolve within a bound or fail closed. Investigate a
+Recognize pending/published Central deployments without resubmission; stop
+if you cannot identify a deployment within the retry limit. Investigate a
 failed unpublished deployment before any operator cleanup. Swift retains both
-its source tag and generated SemVer tag; the latter identifies the generated
+its source tag and generated SemVer tag. The generated tag identifies the
 `swift-releases` tree and checksum, which must match the original zip even when
 that asset was never uploaded. Serialize updates to that shared branch across
 both lines and never treat a failed fetch as an absent branch.
 
-A finished release re-dispatched by the cascade is a resume: compare its existing
-files, upload nothing, reconcile channels/metadata, and run the exact-version
-registry consumer again using the tested source commit. Success requires that
+If the cascade dispatches an already completed release, compare the existing files,
+upload nothing, correct channels and metadata, and install and test the exact version
+from the registry again using the tested source commit. Success requires that
 verification; retain production `release-broken` reporting. To retry one binding,
 run `gh workflow run release.yml --ref main -f version=v3.0.0-alpha` in its repo
 after the move. For verification alone, pass both workflow and consumer refs:
@@ -191,8 +194,8 @@ The workflow ref chooses W; the input ref chooses the consumer contract.
 ### Rehearsal and handoff
 
 Implement explicit manual `rehearsal=true`; repository dispatch cannot enable it.
-Use the same W, preparation, package and local consumer path as production,
-always preparing from the source head and reporting the production resume decision.
+Use the same workflow commit, preparation, packaging and local installation tests
+as production. Prepare from the source head and report whether production would resume.
 Before #937, label rehearsal-only aliases: 3.x `main → v3`, 2.x `v2.x → main`
 (Java uses its real `v2.x`). Require a full candidate core SHA for 3.x, retain its
 features, and record its actual crate version separately from the alpha artifact
@@ -201,14 +204,14 @@ The Python reference transports prepared commits in Git bundles in both modes;
 it pushes no temporary refs, so the pushed/deleted-ref lists are empty.
 
 Rehearsal must exclude tag/branch writes, registry uploads, channel changes,
-GitHub releases/assets, issue/label/comment writes and workflow dispatches at the
-job and helper boundaries. Run-scoped Actions artifacts and summaries hold the
-evidence. Skip registry verification and its issue reporter in rehearsal; use
+GitHub releases/assets, issue/label/comment writes and workflow dispatches. Enforce this both in workflow jobs and in their helpers.
+Save the evidence in Actions artifacts and summaries for the run. Skip registry verification and its issue reporter in rehearsal; use
 local consumers. Record W, physical branch and alias, source/prepared SHA, write
 target, both version spellings, dependency/checksum or candidate SHA, resolved
-features, WASI SHA where applicable, artifact digests, consumer legs/results and
-unchanged public state. Hosted runs must prove the write jobs were skipped;
-fixtures alone are not the 14-path rehearsal ledger.
+features, WASI SHA where applicable, artifact digests, consumer jobs and their results,
+and evidence that public state did not change. Record hosted runs for every binding
+on both release lines in the rehearsal ledger and verify that write jobs were
+skipped. Local fixtures do not replace these runs.
 
 Coordinate the final common core pin and green exact-tip CI before #937, which
 owns the real-branch routing check after renaming. #929 owns publication and its
