@@ -46,7 +46,7 @@ case "${1:-}" in
     # TODO(binding): install the artifacts in $DIST into a fresh project in
     # $APP with your package manager (pip install --no-index --find-links,
     # npm install <tgz>, a Gradle mavenLocal-style repo, ...). The template's
-    # placeholder only checks what package.yml staged.
+    # placeholder checks the files built by package.yml without installing them.
     for f in libminigraf_ffi.so LICENSE-MIT LICENSE-APACHE; do
       [ -f "$DIST/$f" ] || { echo "::error::$DIST has no $f"; exit 1; }
     done
