@@ -38,7 +38,7 @@ jobs:
 
   # Installs the built artifacts into an empty project, the way a user does,
   # and runs the README quick start and the consumer contract.
-  # TODO(binding): one leg per platform you publish for.
+  # TODO(binding): add one installation-test job per platform you publish for.
   consumer:
     name: Consumer test (${{ matrix.os }})
     needs: package

@@ -46,13 +46,13 @@ case "${1:-}" in
     # TODO(binding): install the artifacts in $DIST into a fresh project in
     # $APP with your package manager (pip install --no-index --find-links,
     # npm install <tgz>, a Gradle mavenLocal-style repo, ...). The template's
-    # placeholder only checks what package.yml staged.
+    # placeholder checks the files built by package.yml without installing them.
     for f in libminigraf_ffi.so LICENSE-MIT LICENSE-APACHE; do
       [ -f "$DIST/$f" ] || { echo "::error::$DIST has no $f"; exit 1; }
     done
     [ "$(cat "$DIST/VERSION")" = "$VERSION" ] || { echo "::error::dist is not version $VERSION"; exit 1; }
-    # The shared surface is in the built library: the override list and the
-    # prepared limit setters (minigraf#872).
+    # Check that the library exports the override-list function, the prepared-query
+    # limit setters (minigraf#872) and the incoming-reference lookup.
     SYMBOLS="$(nm -D --defined-only "$DIST/libminigraf_ffi.so")"
     for sym in func_overridable_defaults \
         method_minigrafpreparedquery_with_max_derived_facts \
