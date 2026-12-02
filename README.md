@@ -213,11 +213,15 @@ and evidence that public state did not change. Record hosted runs for every bind
 on both release lines in the rehearsal ledger and verify that write jobs were
 skipped. Local fixtures do not replace these runs.
 
-Coordinate the final common core pin and green exact-tip CI before #937, which
-owns the real-branch routing check after renaming. #929 owns publication and its
-registry/channel checks, including this template's exact published-alpha registry
-pin. Template #6 stays open for that pin and its remaining API review; this
-guidance does not claim the alpha has been published.
+Before the routing check, pin every binding to the same final core commit and
+confirm CI passes on the exact tip commit of each binding branch on both release
+lines. [Core #937](https://github.com/project-minigraf/minigraf/issues/937) owns
+the routing check on the renamed branches.
+[Core #929](https://github.com/project-minigraf/minigraf/issues/929) owns alpha
+publication and its registry and release-channel checks, including this template's
+exact registry pin once the alpha is published. Keep template #6 open until that
+registry pin and the remaining API review are complete. This guide does not
+confirm that the alpha has been published.
 
 ## Why not depend on `minigraf-ffi`?
 
