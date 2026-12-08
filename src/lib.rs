@@ -6,15 +6,24 @@
 //!
 //! CUSTOMISATION GUIDE:
 //! 1. Rename the crate in Cargo.toml (name, description).
-//! 2. Pin minigraf to the version you want to bind.
+//! 2. Keep an exact registry pin (currently `=3.0.0-alpha`) and update Cargo.lock
+//!    with `cargo update -p minigraf`. Build and test with `--locked`.
 //! 3. Add your language tooling (e.g. java/, android/, Sources/, etc.) and
 //!    wrap the generated bindings with your language’s iterators for
 //!    `MiniGrafCursor` and `MiniGrafFactLog`. Add a scoped `MiniGrafLogWriter`
 //!    that finishes on success and calls `close()` on failure.
+//!    CUSTOMISE: accept native values in prepared-query bindings, expose sets,
+//!    and wrap `MiniGrafWriteTransaction` with rollback-on-exit unless committed.
+//!    Preserve the open options, prepared-query limits, user functions and
+//!    typed incoming-reference results when adding language conveniences.
 //! 4. Kotlin only: generated objects are AutoCloseable, so `close()` clashes
 //!    with the shim's own; rename those in uniffi.toml (see uniffi.toml).
 //! 5. Wire up a release.yml that receives `core-release` dispatch from
 //!    the minigraf cascade and calls `cargo publish` / your language publisher.
+//!    Follow the README's release routing and registry provenance checks.
+//! 6. On core upgrades, review the changelog and public re-exports. CUSTOMISE:
+//!    keep every known Value and QueryResult variant mapped, and preserve the
+//!    core error category and `[XXX-NNN] message` in the language's error type.
 //!
 //! Why depend on `minigraf` directly and not `minigraf-ffi`?
 //! UniFFI's `setup_scaffolding!()` macro generates extern "C" symbols in the
@@ -1429,6 +1438,71 @@ mod tests {
             matches!(result, Err(MiniGrafError::Parse { .. })),
             "expected Parse error for unknown command"
         );
+    }
+
+    #[test]
+    fn registry_core_errors_preserve_categories_codes_and_messages() {
+        use minigraf::{ErrorCategory, Minigraf};
+
+        let dir = temp_dir("registry_errors");
+        let memory = Minigraf::in_memory().expect("open memory");
+        let file = Minigraf::open(graph(&dir, "errors")).expect("open file");
+        let oversized = format!(r#"(transact [[:a :text "{}"]])"#, "x".repeat(4_069));
+        let cases = [
+            (
+                err(memory.execute("")),
+                ErrorCategory::Parser,
+                "PRS-001",
+                "parse error: ",
+            ),
+            (
+                err(memory.execute("(query [:find (unknown-aggregate ?v) :where [?e :v ?v]])")),
+                ErrorCategory::Query,
+                "QRY-010",
+                "query error: ",
+            ),
+            (
+                err(Minigraf::open_with_options(
+                    graph(&dir, "missing"),
+                    minigraf::OpenOptions::new().read_only(true),
+                )),
+                ErrorCategory::Storage,
+                "STG-042",
+                "storage error: ",
+            ),
+            (
+                err(file.execute(&oversized)),
+                ErrorCategory::Wal,
+                "WAL-003",
+                "storage error: ",
+            ),
+            (
+                minigraf::MinigrafError::invalid_argument("invalid binding"),
+                ErrorCategory::Api,
+                "API-017",
+                "API error: ",
+            ),
+            (
+                {
+                    let _tx = memory.begin_write().expect("begin");
+                    err(memory.checkpoint())
+                },
+                ErrorCategory::Internal,
+                "INT-001",
+                "unknown error: ",
+            ),
+        ];
+        for (core, category, code, prefix) in cases {
+            assert_eq!(core.category(), category);
+            assert_eq!(core.code(), code);
+            let display = core.to_string();
+            assert!(display.starts_with(&format!("[{code}] ")));
+            let converted = MiniGrafError::from(core);
+            assert_eq!(converted.to_string(), format!("{prefix}{display}"));
+            assert_eq!(msg(converted), display);
+        }
+        drop(file);
+        std::fs::remove_dir_all(dir).expect("remove test files");
     }
 
     #[test]
