@@ -10,7 +10,7 @@ Template repository for building a new [Minigraf](https://github.com/project-min
 | `src/lib.rs` | The UniFFI shim shared by the Python, Java, Android and Swift bindings: open options, query cursors, prepared queries, the fact log and the log writer |
 | `uniffi.toml` | Kotlin renames for the shim's `close()` methods |
 | `src/uniffi_bindgen.rs` | Entry point for the `uniffi-bindgen` CLI binary |
-| `.github/workflows/ci.yml` | CI: `cargo test`, then package, consumer test and readme-sync |
+| `.github/workflows/ci.yml` | CI: fmt, clippy, tests, package, consumer test and readme-sync |
 | `.github/workflows/package.yml` | The only place artifacts are built (placeholder: the cdylib) |
 | `.github/workflows/verify-published.yml` | Post-publish consumer test from the registry; opens a `release-broken` issue on failure |
 | `consumer-test/run.sh` | Installs the artifacts into an empty project and runs the quick start and the contract |
@@ -19,19 +19,53 @@ Template repository for building a new [Minigraf](https://github.com/project-min
 ## Creating a new binding
 
 1. Click **Use this template** on GitHub to create your repo under `project-minigraf/<language>`.
-2. Update `Cargo.toml`: rename the crate, pin `minigraf` to the version you're targeting.
-3. Run `cargo test` to verify the Rust layer compiles and tests pass.
+2. Update `Cargo.toml`: rename the crate and keep an exact registry dependency,
+   currently `minigraf = { version = "=3.0.0-alpha" }` on the 3.x `main` line.
+   When changing the target core version, run `cargo update -p minigraf` and commit
+   `Cargo.lock`; verify its registry source, version and checksum before building.
+   The 2.x template remains on `v2.x`.
+3. Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`
+   and `cargo test --locked` to verify the Rust layer.
 4. Add your language tooling (e.g. `java/`, `android/`, `Sources/`, etc.).
 5. Generate language bindings with `uniffi-bindgen`:
    ```bash
-   cargo build --release
-   cargo run --bin uniffi-bindgen -- generate \
+   cargo build --locked --release
+   cargo run --locked --bin uniffi-bindgen -- generate \
      --library target/release/libminigraf_ffi.<so|dylib|dll> \
      --language <kotlin|swift|python|...> \
      --out-dir <output-dir>/
    ```
 6. Fill in the packaging and the consumer test (next section).
 7. Add a `release.yml` following [Release workflow for a new binding](#release-workflow-for-a-new-binding).
+
+## Core 3.0.0-alpha compatibility
+
+The template targets the crates.io `3.0.0-alpha` release (2026-12-08), with the
+same exact dependency, default features and core lock entry as the released
+Python and C bindings. The core requires Rust **1.89**; CI uses stable Rust.
+The [release changelog](https://github.com/project-minigraf/minigraf/blob/v3.0.0-alpha/CHANGELOG.md)
+and the published crate's public re-exports were reviewed for this update:
+
+- `Minigraf::open`, `in_memory`, `execute` and `checkpoint` retain the signatures
+  used here. Tests cover memory databases, checkpointing and file reopen.
+- `MinigrafError` still supplies `category()`, `code()` and `[XXX-NNN] message`
+  display. `ErrorCategory` remains non-exhaustive with Parser, Query, Storage,
+  Wal, Api and Internal; all six are tested through the shim's error conversion.
+- `Value` is non-exhaustive: all eight published variants, including `Set`, are
+  handled explicitly in typed and JSON conversions, with a debug-string fallback
+  for future variants. `QueryResult` still has four variants (`Transacted`,
+  `Retracted`, `Ok`, `QueryResults`), handled by an exhaustive match and tests.
+- The shared UniFFI surface already matches the Python binding: cursors, fact
+  logs and writers, prepared queries and limits, user functions, owned write
+  transactions and options, sets, override policy and typed incoming references.
+  No additional shim methods are needed for this release. Core `verify()` and
+  `rebuild_indexes()` remain Rust-only APIs in the release's binding contract.
+
+Format v8 migration is one-way: retain a backup of v2 `.graph` and `.wal` files
+before a read-write open. See the changelog for query semantic changes, including
+strict UTC timestamps, valid-time windows and aggregate behavior; Datalog is
+passed to core unchanged. Keep the language wrappers and tests aligned with
+these semantics when creating a binding.
 
 ## Packaging and the consumer test
 
@@ -216,11 +250,10 @@ Before the routing check, pin every binding to the same final core commit and
 confirm CI passes on the exact tip commit of each binding branch on both release
 lines. [Core #937](https://github.com/project-minigraf/minigraf/issues/937) owns
 the routing check on the renamed branches.
-[Core #929](https://github.com/project-minigraf/minigraf/issues/929) owns alpha
-publication and its registry and release-channel checks, including this template's
-exact registry pin once the alpha is published. Keep template #6 open until that
-registry pin and the remaining API review are complete. This guide does not
-confirm that the alpha has been published.
+[Core #929](https://github.com/project-minigraf/minigraf/issues/929) tracks alpha
+publication and its registry and release-channel checks. Core `3.0.0-alpha` was
+published on 2026-12-08; this template now pins that registry release and records
+its API review above. The template remains outside the seven-binding cascade.
 
 ## APIs every binding exposes
 
@@ -313,7 +346,8 @@ without which they are not implementable outside Rust):
 `MiniGrafDb.begin_write()` / `begin_write_with(TxOptions { synchronous, chunk_facts })`
 return a `MiniGrafWriteTransaction` with `execute`, `incoming_refs`, `commit`,
 `rollback` and `is_open`, built on core's `OwnedWriteTransaction` (minigraf#824).
-The pinned, unreleased v3 core is commit `38b10383`. Its behaviour, which every binding documents:
+The pinned core is the published `3.0.0-alpha` registry release. Its behaviour,
+which every binding documents:
 
 - `execute` returns what `MiniGrafDb.execute` returns; a staged write returns
   `{"ok":true}`, a query reads the staged state, a failed statement stages nothing and
