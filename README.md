@@ -422,10 +422,6 @@ link time. Always embed the scaffolding in your own crate and depend on `minigra
 directly. See the existing binding repos (`minigraf-python`, `minigraf-java`, etc.) for
 complete examples.
 
-## License
-
-MIT OR Apache-2.0
-
 ## Bounded updates and typed transaction execution
 
 `tx.execute_with(datalog: String, bindings: HashMap<String, MiniGrafBindValue>) -> Result<String, MiniGrafError>`
@@ -464,3 +460,7 @@ even with empty bindings; unfilled slots through `execute` are API-010.
 
 See the [core update contract](https://github.com/project-minigraf/minigraf/blob/main/docs/superpowers/specs/2026-12-11-1014-public-update-design.md)
 and [derived-write budgets](https://github.com/project-minigraf/minigraf/blob/main/docs/CONFIGURATION.md#derived-write-budgets).
+
+## License
+
+MIT OR Apache-2.0
