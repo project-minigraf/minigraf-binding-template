@@ -58,7 +58,8 @@ case "${1:-}" in
         method_minigrafpreparedquery_with_max_derived_facts \
         method_minigrafpreparedquery_with_query_memory_limit \
         method_minigrafpreparedquery_with_max_iterations \
-        method_minigrafwritetransaction_incoming_refs; do
+        method_minigrafwritetransaction_incoming_refs \
+        method_minigrafwritetransaction_execute_with; do
       grep -q " uniffi_minigraf_ffi_fn_$sym\$" <<<"$SYMBOLS" \
         || { echo "::error::libminigraf_ffi.so does not export $sym"; exit 1; }
     done
