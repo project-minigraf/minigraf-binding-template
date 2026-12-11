@@ -19,10 +19,11 @@ Template repository for building a new [Minigraf](https://github.com/project-min
 ## Creating a new binding
 
 1. Click **Use this template** on GitHub to create your repo under `project-minigraf/<language>`.
-2. Update `Cargo.toml`: rename the crate and keep an exact registry dependency,
-   currently `minigraf = { version = "=3.0.0-alpha" }` on the 3.x `main` line.
+2. Update `Cargo.toml`: rename the crate and pin an immutable core revision.
+   The 3.x `main` line currently pins `043d6edc760323fecd0a84b8c6c0762705395ceb`.
    When changing the target core version, run `cargo update -p minigraf` and commit
-   `Cargo.lock`; verify its registry source, version and checksum before building.
+   `Cargo.lock`; verify that its Git source and revision agree before building.
+   At release, convert to an exact registry dependency and verify its checksum.
    The 2.x template remains on `v2.x`.
 3. Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`
    and `cargo test --locked` to verify the Rust layer.
@@ -38,11 +39,11 @@ Template repository for building a new [Minigraf](https://github.com/project-min
 6. Fill in the packaging and the consumer test (next section).
 7. Add a `release.yml` following [Release workflow for a new binding](#release-workflow-for-a-new-binding).
 
-## Core 3.0.0-alpha compatibility
+## Core 3.x compatibility
 
-The template targets the crates.io `3.0.0-alpha` release (2026-12-08), with the
-same exact dependency, default features and core lock entry as the released
-Python and C bindings. The core requires Rust **1.89**; CI uses stable Rust.
+The template pins core `043d6edc760323fecd0a84b8c6c0762705395ceb`, which adds
+public bounded updates after `3.0.0-alpha`. Default features remain enabled.
+The core requires Rust **1.89**; CI uses stable Rust.
 The [release changelog](https://github.com/project-minigraf/minigraf/blob/v3.0.0-alpha/CHANGELOG.md)
 and the published crate's public re-exports were reviewed for this update:
 
@@ -252,8 +253,8 @@ lines. [Core #937](https://github.com/project-minigraf/minigraf/issues/937) owns
 the routing check on the renamed branches.
 [Core #929](https://github.com/project-minigraf/minigraf/issues/929) tracks alpha
 publication and its registry and release-channel checks. Core `3.0.0-alpha` was
-published on 2026-12-08; this template now pins that registry release and records
-its API review above. The template remains outside the seven-binding cascade.
+published on 2026-12-08; the API review above includes the subsequent
+transaction update surface. The template remains outside the seven-binding cascade.
 
 ## APIs every binding exposes
 
@@ -344,10 +345,9 @@ without which they are not implementable outside Rust):
 ## Write transactions
 
 `MiniGrafDb.begin_write()` / `begin_write_with(TxOptions { synchronous, chunk_facts })`
-return a `MiniGrafWriteTransaction` with `execute`, `incoming_refs`, `commit`,
+return a `MiniGrafWriteTransaction` with `execute`, `execute_with`, `incoming_refs`, `commit`,
 `rollback` and `is_open`, built on core's `OwnedWriteTransaction` (minigraf#824).
-The pinned core is the published `3.0.0-alpha` registry release. Its behaviour,
-which every binding documents:
+Its behaviour, which every binding documents:
 
 - `execute` returns what `MiniGrafDb.execute` returns; a staged write returns
   `{"ok":true}`, a query reads the staged state, a failed statement stages nothing and
@@ -425,3 +425,42 @@ complete examples.
 ## License
 
 MIT OR Apache-2.0
+
+## Bounded updates and typed transaction execution
+
+`tx.execute_with(datalog: String, bindings: HashMap<String, MiniGrafBindValue>) -> Result<String, MiniGrafError>`
+uses the existing prepared-query bind forms. Template attribute slots need
+`MiniGrafBindValue::Value` containing `MiniGrafValue::Keyword`; cap slots need
+`MiniGrafValue::Int64` inside that same bind variant. Custom language wrappers
+should expose this method on the existing transaction object, preserving
+lifecycle checks before conversion. The consumer script checks its exported
+UniFFI symbol; this template does not supply a language SDK.
+
+Literal updates use the transaction's existing `execute`; typed queries and
+updates use the method above. Updates run only inside an explicit write
+transaction: database-level `execute` rejects them with API-028. Both
+`:max-work` and `:max-writes` are required, whether literal integers or integer
+slots. Zero is a real cap; large nonnegative caps saturate on 32-bit targets.
+Slot names in the bindings omit `$`. Template attribute slots require Keyword
+values (a String gives API-024). Ref, Keyword and String retain their stored
+types; text containing quotes or Datalog is data.
+
+An update returns `{"ok":true}`; a typed query returns the usual query JSON.
+Nothing is staged on failure; earlier statements stay, and a corrected retry
+can succeed. Updates read earlier statements but not their own writes. Later
+queries and incoming-reference lookups see successful updates before commit.
+Commit is explicit; rollback discards the staged changes. Callback reentry is
+INT-001 before validation, and a finished transaction is API-018.
+
+Errors retain their codes: PRS-126..129 for update syntax (PRS-127 for missing
+budgets), PRS-115 for a negative cap, QRY-016 for exhausted work, QRY-017 for
+the write cap, QRY-018 for conflicting assertions/retractions, QRY-019 for a
+UDF reached by an update (including through a rule; it is not invoked), and
+QRY-020 for an invalid instantiated template. Bind failures are API-022
+(missing slot), API-023 (unsupported slot position), and API-024 (wrong kind).
+API-025 rejects forbidden overrides, API-019 invalid time windows, and QRY-012
+the query memory limit. Typed execution of transact, retract or rule is API-029,
+even with empty bindings; unfilled slots through `execute` are API-010.
+
+See the [core update contract](https://github.com/project-minigraf/minigraf/blob/main/docs/superpowers/specs/2026-12-11-1014-public-update-design.md)
+and [derived-write budgets](https://github.com/project-minigraf/minigraf/blob/main/docs/CONFIGURATION.md#derived-write-budgets).
