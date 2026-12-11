@@ -20,7 +20,7 @@ Template repository for building a new [Minigraf](https://github.com/project-min
 
 1. Click **Use this template** on GitHub to create your repo under `project-minigraf/<language>`.
 2. Update `Cargo.toml`: rename the crate and pin an immutable core revision.
-   The 3.x `main` line currently pins `043d6edc760323fecd0a84b8c6c0762705395ceb`.
+   The 3.x `main` line currently pins `c4a46fd5186b4b335a8f9d9fdf1f72088c219f9f`.
    When changing the target core version, run `cargo update -p minigraf` and commit
    `Cargo.lock`; verify that its Git source and revision agree before building.
    At release, convert to an exact registry dependency and verify its checksum.
@@ -41,7 +41,7 @@ Template repository for building a new [Minigraf](https://github.com/project-min
 
 ## Core 3.x compatibility
 
-The template pins core `043d6edc760323fecd0a84b8c6c0762705395ceb`, which adds
+The template pins core `c4a46fd5186b4b335a8f9d9fdf1f72088c219f9f`, which adds
 public bounded updates after `3.0.0-alpha`. Default features remain enabled.
 The core requires Rust **1.89**; CI uses stable Rust.
 The [release changelog](https://github.com/project-minigraf/minigraf/blob/v3.0.0-alpha/CHANGELOG.md)
