@@ -20,7 +20,7 @@ Template repository for building a new [Minigraf](https://github.com/project-min
 
 1. Click **Use this template** on GitHub to create your repo under `project-minigraf/<language>`.
 2. Update `Cargo.toml`: rename the crate and pin an immutable core revision.
-   The 3.x `main` line currently pins `c4a46fd5186b4b335a8f9d9fdf1f72088c219f9f`.
+   The 3.x `main` line currently pins `bf6c7deb10cc40b50a8613ecd59f8b3ec683c6f5`.
    When changing the target core version, run `cargo update -p minigraf` and commit
    `Cargo.lock`; verify that its Git source and revision agree before building.
    At release, convert to an exact registry dependency and verify its checksum.
@@ -41,8 +41,8 @@ Template repository for building a new [Minigraf](https://github.com/project-min
 
 ## Core 3.x compatibility
 
-The template pins core `c4a46fd5186b4b335a8f9d9fdf1f72088c219f9f`, which adds
-public bounded updates after `3.0.0-alpha`. Default features remain enabled.
+The template pins core `bf6c7deb10cc40b50a8613ecd59f8b3ec683c6f5`, which adds
+public bounded updates and read and commit versions after `3.0.0-alpha`. Default features remain enabled.
 The core requires Rust **1.89**; CI uses stable Rust.
 The [release changelog](https://github.com/project-minigraf/minigraf/blob/v3.0.0-alpha/CHANGELOG.md)
 and the published crate's public re-exports were reviewed for this update:
@@ -346,25 +346,50 @@ without which they are not implementable outside Rust):
 
 `MiniGrafDb.begin_write()` / `begin_write_with(TxOptions { synchronous, chunk_facts })`
 return a `MiniGrafWriteTransaction` with `execute`, `execute_with`, `incoming_refs`, `commit`,
-`rollback` and `is_open`, built on core's `OwnedWriteTransaction` (minigraf#824).
+`commit_with_version`, `rollback` and `is_open`, built on core's `OwnedWriteTransaction` (minigraf#824).
 Its behaviour, which every binding documents:
 
 - `execute` returns what `MiniGrafDb.execute` returns; a staged write returns
   `{"ok":true}`, a query reads the staged state, a failed statement stages nothing and
   leaves the transaction open. No cursors or prepared queries inside a transaction.
-- `commit` applies everything as one transaction (a failed commit rolls back);
-  `rollback` discards it. A finished transaction's `execute`, `incoming_refs` and `commit` are API-018;
-  `rollback` does nothing. Freed while open, it rolls back. Commit is always explicit:
+- `commit` applies everything as one transaction. An error does not mean that the changes
+  were rolled back: checkpointing and WAL cleanup can fail after the changes are applied.
+  `rollback` discards them. A finished transaction's `execute`, `execute_with`,
+  `incoming_refs`, `commit` and `commit_with_version` are API-018; `rollback` does nothing. Freed while open, it rolls back. Commit is always explicit:
   a language's scope form (Python `with`, Kotlin `use`, a Swift closure) rolls back on
   exit unless committed.
 - An open transaction holds the write lock. On the thread that opened it, database
   calls fail with `INT-001`, including calls from that transaction's callbacks.
-  A callback also cannot call `execute`, `incoming_refs`, `commit` or `rollback` on
+  A callback also cannot call `execute`, `incoming_refs`, `commit`,
+  `commit_with_version` or `rollback` on
   its own transaction. Writes and new write transactions on other threads wait;
   queries on those threads read committed data. The transaction keeps its database
   open. Rules registered in the transaction survive a rollback.
 - Kotlin: the generated `close()` frees the object (and so rolls back unless
   committed); add `beginWrite(options)` over `beginWriteWith`.
+
+### Read and commit versions
+
+`MiniGrafCursor.snapshot_version()` returns the newest transaction number recorded in the
+history the cursor reads (0 for an empty history), and
+`MiniGrafWriteTransaction.commit_with_version()` returns the number of the commit, or
+`None` when there was nothing to record (minigraf#1031). On one open database, until
+its counter runs out, the read includes the commit exactly when the first is at least the
+second.
+
+- They are `u64` and `Option<u64>`, never a saturated or signed count: a rounded number
+  would compare wrongly. Keep the empty commit distinct from every number.
+  Java cannot call the Kotlin `ULong` methods, so give it static `BigInteger` facades.
+- The cursor keeps its number after the last row. The shim's `close()` makes it API-018
+  (in Kotlin that is `release()`; the generated `close()` destroys the object), so read
+  the number before leaving a scope form that closes the cursor.
+- A failed lookup can be retried while rows remain. The lookup made at the end of the rows
+  never fails `next_batch`; if it fails, `snapshot_version` returns that error from then on.
+- `next_batch` and `snapshot_version` fail with "the cursor is already reading a batch" in
+  a callback that the cursor's own batch is running. Other threads wait for the batch.
+- An error gives no number, even if reads already show the facts.
+- Link to core's [comparison limits](https://github.com/project-minigraf/minigraf/blob/main/docs/DURABILITY.md#read-and-commit-versions)
+  from each binding's README.
 
 ### Incoming references (v3)
 
