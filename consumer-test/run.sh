@@ -52,14 +52,16 @@ case "${1:-}" in
     done
     [ "$(cat "$DIST/VERSION")" = "$VERSION" ] || { echo "::error::dist is not version $VERSION"; exit 1; }
     # Check that the library exports the override-list function, the prepared-query
-    # limit setters (minigraf#872) and the incoming-reference lookup.
+    # limit setters (minigraf#872), the incoming-reference lookup and the versions.
     SYMBOLS="$(nm -D --defined-only "$DIST/libminigraf_ffi.so")"
     for sym in func_overridable_defaults \
         method_minigrafpreparedquery_with_max_derived_facts \
         method_minigrafpreparedquery_with_query_memory_limit \
         method_minigrafpreparedquery_with_max_iterations \
         method_minigrafwritetransaction_incoming_refs \
-        method_minigrafwritetransaction_execute_with; do
+        method_minigrafwritetransaction_execute_with \
+        method_minigrafwritetransaction_commit_with_version \
+        method_minigrafcursor_snapshot_version; do
       grep -q " uniffi_minigraf_ffi_fn_$sym\$" <<<"$SYMBOLS" \
         || { echo "::error::libminigraf_ffi.so does not export $sym"; exit 1; }
     done
